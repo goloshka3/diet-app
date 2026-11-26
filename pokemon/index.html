@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>能力変化メモ</title>
+<style>
+  :root{--up:#d9363e;--down:#2f6fd6;--bg:#f4f4f6;--card:#fff;--line:#ddd;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:#222}
+  header{background:#222;color:#fff;padding:8px 10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:15px;margin:0 4px 0 0}
+  header button{padding:6px 8px}
+  button{font:inherit;border:1px solid #bbb;background:#fff;border-radius:8px;padding:6px 10px;cursor:pointer}
+  header button{background:#444;color:#fff;border-color:#666}
+  #tabs{display:flex;gap:4px;overflow-x:auto;padding:8px;background:#eaeaee}
+  .stick{position:sticky;top:0;z-index:5}
+  #tabs button{white-space:nowrap;flex:0 0 auto}
+  #tabs button.on{background:#222;color:#fff}
+  #tabs button .mark{font-size:11px;margin-left:4px}
+  main{padding:8px;max-width:560px;margin:0 auto}
+  .card{background:var(--card);border-radius:12px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .top .name{font-size:20px;font-weight:700;flex:1;min-width:120px}
+  .summary{margin:6px 0 8px;font-size:14px;min-height:20px}
+  .summary span{display:inline-block;margin-right:8px;font-weight:700}
+  .row{display:grid;grid-template-columns:5.2em 3em 1fr 3em 4.2em;align-items:center;gap:6px;padding:5px 0;border-top:1px solid var(--line)}
+  .row .label{font-weight:700}
+  .row .val{text-align:center;font-size:22px;font-weight:800}
+  .row button{font-size:22px;padding:4px 0;height:44px}
+  .row .mul{text-align:right;font-size:13px;color:#555}
+  .pips{display:flex;gap:2px;justify-content:center}
+  .pip{width:9px;height:18px;border-radius:2px;background:#e6e6e6}
+  .pip.u{background:var(--up)} .pip.d{background:var(--down)}
+  .pos{color:var(--up)} .neg{color:var(--down)}
+  .moody{margin-top:8px;padding:8px;border-radius:10px;background:#fff6e5;border:1px solid #f0c97a}
+  .moody p{margin:0 0 6px;font-size:14px}
+  .moody .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+  .moody .grid button{padding:10px 0;font-size:15px}
+  .moody .grid button.pick{background:var(--up);color:#fff;border-color:var(--up)}
+  .moody .step{font-weight:700}
+  .log{margin-top:10px;font-size:13px;color:#444;max-height:160px;overflow:auto;background:#fafafa;border-radius:8px;padding:6px}
+  .log div{padding:1px 0}
+  .note{font-size:12px;color:#666;margin:10px 2px}
+  dialog{border:none;border-radius:12px;max-width:420px;width:92%}
+  dialog textarea{width:100%;height:180px;font:inherit}
+</style>
+</head>
+<body>
+<div class="stick"><header>
+  <h1>ランク</h1>
+  <button id="btnTurn">ターン <b id="turn">1</b> ▶</button>
+  <button id="btnUndo">↶ 戻す</button>
+  <button id="btnAllReset">全員0に</button>
+  <button id="btnEdit">メンバー</button>
+</header>
+<div id="tabs"></div></div>
+<main>
+  <div id="view"></div>
+  <div class="note">
+    ・ランクは −6〜+6。倍率は こうげき〜すばやさ が (2+n)/2、めいちゅう・かいひ が (3+n)/3。<br>
+    ・交代すると、そのポケモンのランクは元に戻る（「交代」ボタン）。<br>
+    ・むらっけ: ターンの終わりに、1つが2段階上がり、別の1つが1段階下がる。第8世代（ソード・シールド）から、めいちゅう・かいひは対象外（Smogon）。シャイパも同じと考えて、こうげき〜すばやさの5つだけにしている（シャイパでの確認はまだ）。<br>
+    ・記録はこの端末のブラウザに残る。
+  </div>
+</main>
+<dialog id="dlg">
+  <p>メンバー（1行に1匹。名前の後ろに「*」を付けると、むらっけ入力が出る）</p>
+  <textarea id="members"></textarea>
+  <p style="text-align:right"><button id="dlgCancel">やめる</button> <button id="dlgOk">決定</button></p>
+</dialog>
+<script>
+const STATS=[["A","こうげき"],["B","ぼうぎょ"],["C","とくこう"],["D","とくぼう"],["S","すばやさ"],["ACC","めいちゅう"],["EVA","かいひ"]];
+const MOODY_STATS=["A","B","C","D","S"];
+const SHORT={A:"攻",B:"防",C:"特攻",D:"特防",S:"速",ACC:"命中",EVA:"回避"};
+const DEFAULT=["ピカチュウ","ジラーチ","オニゴーリ*","ミロカロス","ウォッシュロトム","モジャンボ","メタモン","相手"];
+const KEY="bdsp-stage-tracker-v1";
+let st=load();
+function blank(){const o={};STATS.forEach(([k])=>o[k]=0);return o}
+function load(){
+  try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.mons)return s}catch(e){}
+  return fresh(DEFAULT);
+}
+function fresh(list){
+  return {turn:1,cur:0,mons:list.map(n=>({name:n.replace(/\*$/,""),moody:/\*$/.test(n),st:blank()})),log:[],hist:[],moodyUp:null};
+}
+function save(){localStorage.setItem(KEY,JSON.stringify(st))}
+function snap(){st.hist.push(JSON.stringify({turn:st.turn,mons:st.mons,log:st.log}));if(st.hist.length>60)st.hist.shift()}
+function addLog(t){st.log.unshift(`T${st.turn} ${t}`);if(st.log.length>80)st.log.pop()}
+function clamp(v){return Math.max(-6,Math.min(6,v))}
+function mul(k,n){
+  const b=(k==="ACC"||k==="EVA")?3:2;
+  const r=n>=0?(b+n)/b:b/(b-n);
+  return "×"+(Math.round(r*100)/100);
+}
+function change(i,k,d,why){
+  const m=st.mons[i];const before=m.st[k];const after=clamp(before+d);
+  if(after===before){addLog(`${m.name} ${SHORT[k]} はもう${before>0?"上がらない":"下がらない"}`);return}
+  m.st[k]=after;
+  addLog(`${m.name} ${SHORT[k]} ${d>0?"+":""}${d}${why?"（"+why+"）":""} → ${after>0?"+":""}${after}`);
+}
+function sumText(m){
+  const a=STATS.filter(([k])=>m.st[k]!==0).map(([k])=>`<span class="${m.st[k]>0?"pos":"neg"}">${SHORT[k]}${m.st[k]>0?"+":""}${m.st[k]}</span>`);
+  return a.length?a.join(""):'<span style="color:#888;font-weight:400">変化なし</span>';
+}
+function pips(n){
+  let h="";for(let i=1;i<=6;i++){h+=`<div class="pip ${n>=i?"u":(n<=-i?"d":"")}"></div>`}return `<div class="pips">${h}</div>`;
+}
+function render(){
+  document.getElementById("turn").textContent=st.turn;
+  const tabs=document.getElementById("tabs");
+  tabs.innerHTML=st.mons.map((m,i)=>{
+    const ch=STATS.some(([k])=>m.st[k]!==0);
+    return `<button class="${i===st.cur?"on":""}" data-tab="${i}">${m.name}${ch?'<span class="mark">●</span>':""}</button>`}).join("");
+  const m=st.mons[st.cur];if(!m){document.getElementById("view").innerHTML="";return}
+  let h=`<div class="card"><div class="top"><div class="name">${m.name}</div>
+    <button data-act="reset">交代（リセット）</button></div>
+    <div class="summary">${sumText(m)}</div>`;
+  STATS.forEach(([k,l])=>{
+    const n=m.st[k];
+    h+=`<div class="row"><div class="label">${l}</div>
+      <button data-d="-1" data-k="${k}">−</button>
+      <div><div class="val ${n>0?"pos":(n<0?"neg":"")}">${n>0?"+":""}${n}</div>${pips(Math.abs(n)*(n<0?-1:1))}</div>
+      <button data-d="1" data-k="${k}">＋</button>
+      <div class="mul">${mul(k,n)}</div></div>`;
+  });
+  if(m.moody){
+    const up=st.moodyUp;
+    h+=`<div class="moody"><p><b>むらっけ（ターンの終わり）</b>　<span class="step">${up?`①上がった: ${SHORT[up]}＋2 → ②下がったのは？`:"①上がった（＋2）のは？"}</span></p>
+      <div class="grid">${MOODY_STATS.map(k=>`<button data-moody="${k}" class="${up===k?"pick":""}" ${up===k?"disabled":""}>${SHORT[k]}</button>`).join("")}</div>
+      <p style="margin-top:6px">${up?'<button data-moodyskip="1">下がったものなし（全部−6など）</button> <button data-moodycancel="1">やり直す</button>':""}</p></div>`;
+  }
+  h+=`<div class="log">${st.log.length?st.log.map(x=>`<div>${x}</div>`).join(""):"記録はまだありません"}</div></div>`;
+  document.getElementById("view").innerHTML=h;
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.tab!==undefined){st.cur=+b.dataset.tab;st.moodyUp=null;save();render();return}
+  const i=st.cur;
+  if(b.dataset.k){snap();change(i,b.dataset.k,+b.dataset.d);save();render();return}
+  if(b.dataset.act==="reset"){snap();st.mons[i].st=blank();addLog(`${st.mons[i].name} 交代でリセット`);save();render();return}
+  if(b.dataset.moody){
+    const k=b.dataset.moody;
+    if(!st.moodyUp){st.moodyUp=k;render();return}
+    snap();change(i,st.moodyUp,2,"むらっけ");change(i,k,-1,"むらっけ");st.moodyUp=null;save();render();return}
+  if(b.dataset.moodyskip){snap();change(i,st.moodyUp,2,"むらっけ");st.moodyUp=null;save();render();return}
+  if(b.dataset.moodycancel){st.moodyUp=null;render();return}
+});
+document.getElementById("btnTurn").onclick=()=>{snap();st.turn++;save();render()};
+document.getElementById("btnUndo").onclick=()=>{
+  const h=st.hist.pop();if(!h)return;const o=JSON.parse(h);st.turn=o.turn;st.mons=o.mons;st.log=o.log;st.moodyUp=null;save();render()};
+document.getElementById("btnAllReset").onclick=()=>{
+  if(!confirm("全員のランクとターンを元に戻します。いいですか？"))return;
+  snap();st.mons.forEach(m=>m.st=blank());st.turn=1;st.log=[];st.moodyUp=null;save();render()};
+const dlg=document.getElementById("dlg");
+document.getElementById("btnEdit").onclick=()=>{
+  document.getElementById("members").value=st.mons.map(m=>m.name+(m.moody?"*":"")).join("\n");dlg.showModal()};
+document.getElementById("dlgCancel").onclick=()=>dlg.close();
+document.getElementById("dlgOk").onclick=()=>{
+  const list=document.getElementById("members").value.split("\n").map(s=>s.trim()).filter(Boolean);
+  if(!list.length)return;
+  const old={};st.mons.forEach(m=>old[m.name]=m);
+  st.mons=list.map(n=>{const name=n.replace(/\*$/,"");const o=old[name];return {name,moody:/\*$/.test(n),st:o?o.st:blank()}});
+  st.cur=Math.min(st.cur,st.mons.length-1);save();dlg.close();render()};
+render();
+</script>
+</body>
+</html>
